@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import frame, plot_section, run_controls with context %}
+{% block title %}Capture #{{ cap.id }} · Lettuce Monitor{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Capture #{{ cap.id }}</h1>
+    <p class="sub">{{ cap.taken_at.replace('T', ' ') }} · {{ cap.source }} · {{ cap.width }}×{{ cap.height }} · <strong>{{ cap|run_state }}</strong>{% if cap.run_kind %} ({{ cap.run_kind }} run){% endif %}</p>
+  </div>
+  <div class="actions">
+    {% if prev_id %}<a class="btn" href="{{ url_for('main.capture_detail', capture_id=prev_id) }}">← Older</a>{% endif %}
+    {% if next_id %}<a class="btn" href="{{ url_for('main.capture_detail', capture_id=next_id) }}">Newer →</a>{% endif %}
+    <form method="post" action="{{ url_for('main.run_pipeline') }}" class="run-form">
+      <input type="hidden" name="capture_ids" value="{{ cap.id }}">
+      <input type="hidden" name="next" value="{{ request.path }}">
+      {{ run_controls(cap.mask_conf if cap.mask_conf is not none else default_conf,
+                      'Run pipeline' if cap.status == 'new' else 'Re-run pipeline') }}
+    </form>
+    <form method="post" action="{{ url_for('main.delete_capture', capture_id=cap.id) }}"
+          onsubmit="return confirm('Delete this capture and all its crops? This cannot be undone.')">
+      <button class="btn danger" type="submit">Delete</button>
+    </form>
+  </div>
+</section>
+
+{% if cap.status == 'pending' %}
+  <div class="flash flash-info" id="pending">Processing: detecting and classifying leaves… this page refreshes when done.</div>
+{% elif cap.status == 'error' %}
+  <div class="flash flash-error">Processing failed: <span class="mono">{{ cap.error }}</span></div>
+{% endif %}
+
+<section class="card">{{ frame(cap, cells, sections) }}</section>
+
+<section class="plot-sections">
+  {% for s in sections %}{{ plot_section(s, cap) }}{% endfor %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+{% if cap.status == 'pending' %}
+<script>
+const poll = setInterval(async () => {
+  const s = await (await fetch("{{ url_for('main.api_capture_status', capture_id=cap.id) }}")).json();
+  if (s.status !== "pending") { clearInterval(poll); location.reload(); }
+}, 1500);
+</script>
+{% endif %}
+{% endblock %}

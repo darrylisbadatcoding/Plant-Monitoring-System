@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip, frame with context %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Overview</h1>
+    <p class="sub">
+      Daily at {{ settings.capture_times.replace(',', ', ') }} · weekly full analysis ·
+      Pi: <span class="mono">{{ settings.pi_url }}</span>
+      {% if pending %} · {{ pending }} processing{% endif %}
+    </p>
+  </div>
+  <div class="actions">
+    <form method="post" action="{{ url_for('main.capture_now') }}">
+      <button class="btn primary" type="submit">📷 Capture now</button>
+    </form>
+    <form method="post" action="{{ url_for('main.upload') }}" enctype="multipart/form-data" class="upload">
+      <input type="file" name="image" accept="image/*" required>
+      <button class="btn" type="submit">Upload</button>
+    </form>
+  </div>
+</section>
+
+{% if last_error %}<div class="flash flash-error">Last scheduled capture failed: {{ last_error }}</div>{% endif %}
+
+<section class="card plots-card">
+  <header class="card-head"><strong>Plots</strong><span class="sub">Only plots in use are photographed and analysed</span></header>
+  <div class="plot-toggles">
+    {% for p in plots %}
+      {% set lr = latest_results[p.slot] %}
+      <div class="plot-toggle {{ 'on' if p.in_use }}">
+        <div class="plot-info">
+          <a href="{{ url_for('main.plot_page', slot=p.slot) }}"><strong>Plot {{ p.slot }}</strong></a>
+          <span class="sub">{% if p.in_use %}In use since {{ p.planted_on }}{% else %}Empty{% endif %}</span>
+          {% if p.in_use %}
+            {% if lr.disease %}
+              <span>{{ chip(lr.disease.plot_label) }}
+                <a class="sub" href="{{ url_for('main.capture_detail', capture_id=lr.disease.capture_id) }}">
+                  {% if lr.disease.leaf_count is not none %}{{ lr.disease.diseased_count }} of {{ lr.disease.leaf_count }} leaves · {% endif %}{{ lr.disease.taken_at[:10] }}</a></span>
+            {% else %}<span class="sub">No disease check yet</span>{% endif %}
+            <span class="sub">Leaf cover {{ lr.growth.coverage|pct if lr.growth else '-' }}</span>
+          {% endif %}
+        </div>
+        <form method="post" action="{{ url_for('main.set_plot_in_use', slot=p.slot) }}">
+          <input type="hidden" name="in_use" value="{{ '0' if p.in_use else '1' }}">
+          <input type="hidden" name="next" value="{{ request.path }}">
+          <button class="btn small" type="submit"
+                  {% if p.in_use %}onclick="return confirm('Mark plot {{ p.slot }} empty? Photos stop for this plot; turning it back on starts a new plant.')"{% endif %}>
+            {{ 'Mark empty' if p.in_use else 'Mark in use' }}</button>
+        </form>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+{% if latest %}
+  <section class="card">
+    <header class="card-head">
+      <strong>Latest capture</strong>
+      <a href="{{ url_for('main.capture_detail', capture_id=latest.id) }}">#{{ latest.id }} · {{ latest.taken_at.replace('T', ' ') }} · details →</a>
+    </header>
+    {{ frame(latest, cells, sections) }}
+  </section>
+{% else %}
+  <section class="card empty-state">
+    <h2>No captures yet</h2>
+    <p>Press <strong>Capture now</strong> to pull a snapshot from the Pi, or upload a photo of the tray to try the pipeline.</p>
+  </section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,3 @@
+# picamera2 and libcamera come from Raspberry Pi OS (sudo apt install python3-picamera2).
+# Create the venv with --system-site-packages so it can see them.
+flask>=3.0

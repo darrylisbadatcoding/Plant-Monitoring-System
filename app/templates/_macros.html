@@ -1,0 +1,73 @@
+{# Label pill. #}
+{% macro chip(label) %}<span class="chip {{ label|label_style }}">{{ label|pretty }}</span>{% endmacro %}
+
+{# Stage-1 threshold slider and the run button. Put it inside a form posting to /pipeline/run. #}
+{% macro run_controls(default_conf, button_label) %}
+  <label class="threshold">Min. leaf confidence
+    <input type="range" name="mask_conf" min="0.05" max="0.95" step="0.05" value="{{ '%.2f'|format(default_conf) }}"
+           oninput="this.nextElementSibling.value = Math.round(this.value * 100) + '%'">
+    <output>{{ (default_conf * 100)|round|int }}%</output>
+  </label>
+  <button class="btn primary" type="submit">{{ button_label }}</button>
+{% endmacro %}
+
+{# The full frame with the 2x2 grid; each cell is coloured by its plot status when known. #}
+{% macro frame(cap, cells, sections) %}
+  {% set by_slot = {} %}
+  {% for s in sections %}{% set _ = by_slot.update({s.slot: s.result}) %}{% endfor %}
+  <div class="frame">
+    <img src="{{ url_for('main.media', filename=cap.image_path) }}" alt="Capture {{ cap.id }}">
+    {% for slot, c in cells.items() %}
+      {% set r = by_slot.get(slot) %}
+      <div class="cell {{ r.plot_label|label_style if r and r.plot_label else ('muted' if slot not in by_slot) }}"
+           style="left:{{ c[0]*100 }}%;top:{{ c[1]*100 }}%;width:{{ (c[2]-c[0])*100 }}%;height:{{ (c[3]-c[1])*100 }}%">
+        <span class="cell-tag">Plot {{ slot }}{% if slot not in by_slot %} · not in use{% elif r and r.plot_label %} · {{ r.plot_label|pretty }}{% endif %}</span>
+      </div>
+    {% endfor %}
+  </div>
+{% endmacro %}
+
+{# One plot of a capture: cell crop with leaf boxes, summary and the classified leaf crops. #}
+{% macro plot_section(s, cap) %}
+  {% set r = s.result %}
+  <article class="card plot-section">
+    <header class="card-head">
+      <strong>Plot {{ s.slot }}</strong>
+      {% if r and r.plot_label %}{{ chip(r.plot_label) }}
+      {% elif r %}<span class="chip muted">Growth only</span>
+      {% else %}<span class="chip muted">Not analysed</span>{% endif %}
+    </header>
+    <div class="frame cell-frame">
+      <img src="{{ url_for('main.media', filename=s.cell_crop) }}" alt="Plot {{ s.slot }}">
+      {% if s.size %}
+        {% for l in s.leaves if l.det_conf is not none %}
+          <div class="box {{ l.label|label_style if l.label else 'ok' }}"
+               style="left:{{ l.x1 / s.size[0] * 100 }}%;top:{{ l.y1 / s.size[1] * 100 }}%;width:{{ (l.x2 - l.x1) / s.size[0] * 100 }}%;height:{{ (l.y2 - l.y1) / s.size[1] * 100 }}%">
+            <span>{{ l.idx }}</span>
+          </div>
+        {% endfor %}
+      {% endif %}
+    </div>
+    {% if r %}
+      <dl class="meta">
+        <dt>Leaves</dt>
+        <dd>{% if r.leaf_count is none %}No leaf detector installed{% if r.plot_label %}: whole plot classified{% endif %}
+            {% else %}{{ r.leaf_count }}{% if cap.mask_conf is not none %} at ≥ {{ cap.mask_conf|pct }} confidence{% endif %}{% endif %}</dd>
+        {% if r.diseased_count is not none %}<dt>Diseased</dt><dd>{{ r.diseased_count }} of {{ s.leaves|length }} leaves</dd>{% endif %}
+        {% if r.coverage is not none %}<dt>Leaf cover</dt><dd>{{ r.coverage|pct }}</dd>{% endif %}
+        {% if r.best_rejected_conf is not none %}<dt>Below threshold</dt><dd class="hint">best rejected leaf {{ r.best_rejected_conf|pct }}</dd>{% endif %}
+      </dl>
+    {% endif %}
+    {% if s.leaves and s.leaves[0].crop_path %}
+      <div class="leaf-strip">
+        {% for l in s.leaves %}
+          <figure class="leaf" title="Leaf {{ l.idx }}{% for name, p in l.probs[:3] %} · {{ name|pretty }} {{ p|pct }}{% endfor %}">
+            <img src="{{ url_for('main.media', filename=l.crop_path) }}" alt="Leaf {{ l.idx }}" loading="lazy">
+            <figcaption><span class="sub">#{{ l.idx }}</span> {{ chip(l.label) }}
+              <span class="sub">{{ l.confidence|pct }}{% if l.confidence is not none and l.label != 'healthy' and l.confidence < disease_conf %} uncertain{% endif %}</span></figcaption>
+          </figure>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </article>
+{% endmacro %}

@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip with context %}
+{% block title %}Plot {{ slot }} · Lettuce Monitor{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Plot {{ slot }}</h1>
+    <p class="sub">{{ ['top-left', 'top-right', 'bottom-left', 'bottom-right'][slot - 1] }} cell ·
+      {% if plot.in_use %}planted {{ plot.planted_on }} · day {{ day }}{% else %}empty{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('main.gallery', slot=slot) }}">All captures with this plot</a>
+    <form method="post" action="{{ url_for('main.set_plot_in_use', slot=slot) }}">
+      <input type="hidden" name="in_use" value="{{ '0' if plot.in_use else '1' }}">
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <button class="btn" type="submit"
+              {% if plot.in_use %}onclick="return confirm('Mark plot {{ slot }} empty? Turning it back on starts a new plant.')"{% endif %}>
+        {{ 'Mark empty' if plot.in_use else 'Mark in use (new plant)' }}</button>
+    </form>
+  </div>
+</section>
+
+<section class="card">
+  <header class="card-head"><strong>Growth since planting</strong><span class="sub">measured on every capture</span></header>
+  <div class="chart-box"><canvas id="growth"></canvas></div>
+  <p class="sub chart-note" id="growth-note">Leaf coverage from the camera's view — a growth trend, not a size measurement.</p>
+</section>
+
+{% if timeline %}
+  <section class="crop-grid">
+    {% for r in timeline %}
+      <a class="card crop-tile" href="{{ url_for('main.capture_detail', capture_id=r.id) }}">
+        <img src="{{ url_for('main.media', filename=r.cell_crop) }}" alt="" loading="lazy">
+        <div class="thumb-meta"><span>{{ r.taken_at.replace('T', ' ')[5:16] }}</span>
+          {% if r.plot_label %}{{ chip(r.plot_label) }}{% else %}<span class="chip muted">{{ r|run_state }}</span>{% endif %}</div>
+        <div class="sub">
+          {% if r.diseased_count is not none and r.leaf_count is not none %}{{ r.diseased_count }} of {{ r.leaf_count }} leaves diseased{% endif %}
+          {% if r.coverage is not none %}· cover {{ r.coverage|pct }}{% endif %}
+        </div>
+      </a>
+    {% endfor %}
+  </section>
+{% else %}
+  <section class="card empty-state"><p>No photos of this plot yet.</p></section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
+<script>
+(async () => {
+  const points = await (await fetch("{{ url_for('main.api_plot_growth', slot=slot) }}")).json();
+  if (!points.length) {
+    document.getElementById("growth-note").textContent =
+      "No growth measurements yet for this plant. They appear after captures once a leaf detector is installed.";
+    return;
+  }
+  const css = getComputedStyle(document.documentElement);
+  const ok = css.getPropertyValue("--ok").trim(), sub = css.getPropertyValue("--sub").trim();
+  new Chart(document.getElementById("growth"), {
+    type: "line",
+    data: {
+      datasets: [
+        { label: "Leaf cover %", data: points.map(p => ({ x: p.days, y: Math.round(p.coverage * 1000) / 10 })),
+          borderColor: ok, backgroundColor: ok, yAxisID: "y", tension: 0.25, pointRadius: 2 },
+        { label: "Leaves", data: points.map(p => ({ x: p.days, y: p.leaf_count })),
+          borderColor: sub, backgroundColor: sub, yAxisID: "y1", borderDash: [4, 4], pointRadius: 1 },
+      ],
+    },
+    options: {
+      maintainAspectRatio: false,
+      scales: {
+        x: { type: "linear", title: { display: true, text: "Days since planting" } },
+        y: { min: 0, max: 100, title: { display: true, text: "Leaf cover %" } },
+        y1: { position: "right", min: 0, grid: { drawOnChartArea: false }, ticks: { precision: 0 },
+              title: { display: true, text: "Leaves" } },
+      },
+    },
+  });
+})();
+</script>
+{% endblock %}

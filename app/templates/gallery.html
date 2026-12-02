@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip, run_controls with context %}
+{% block title %}Captures · Lettuce Monitor{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div><h1>Captures</h1><p class="sub">{{ total }} matching · storage: {{ storage.captures }} capture{{ "s" if storage.captures != 1 }} · {{ "%.1f"|format(storage.mb) }} MB</p></div>
+  <a class="btn" href="{{ url_for('main.export_leaves') }}">Export leaves CSV</a>
+</section>
+
+<form class="filters card" method="get">
+  <label>Plot status
+    <select name="label">
+      <option value="">Any</option>
+      {% for l in labels %}<option value="{{ l }}" {{ 'selected' if filters.label == l }}>{{ l|pretty }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Plot
+    <select name="slot">
+      <option value="">Any</option>
+      {% for s in [1, 2, 3, 4] %}<option value="{{ s }}" {{ 'selected' if filters.slot == s }}>{{ s }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>From <input type="date" name="from" value="{{ filters.from }}"></label>
+  <label>To <input type="date" name="to" value="{{ filters.to }}"></label>
+  <button class="btn primary" type="submit">Filter</button>
+  <a class="btn" href="{{ url_for('main.gallery') }}">Clear</a>
+</form>
+
+{% if captures %}
+  <form id="run-form" class="card run-bar" method="post" action="{{ url_for('main.run_pipeline') }}">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <label class="select-all"><input type="checkbox" id="select-all"> Select all on this page</label>
+    <span class="sub" id="selected-count">0 selected</span>
+    {{ run_controls(default_conf, "Run pipeline on selected") }}
+  </form>
+  <section class="gallery">
+    {% for c in captures %}
+      {% set res = result_map.get(c.id, {}) %}
+      <div class="card thumb">
+        <label class="pick" title="Select for the pipeline">
+          <input type="checkbox" name="capture_ids" value="{{ c.id }}" form="run-form" {{ 'disabled' if c.status == 'pending' }}>
+        </label>
+        <a href="{{ url_for('main.capture_detail', capture_id=c.id) }}">
+          <img src="{{ url_for('main.media', filename=c.image_path) }}" alt="Capture {{ c.id }}" loading="lazy">
+        </a>
+        <div class="thumb-meta">
+          <a href="{{ url_for('main.capture_detail', capture_id=c.id) }}">#{{ c.id }} · {{ c.taken_at.replace('T', ' ')[:16] }}</a>
+          <span class="chip {{ {'Error': 'bad', 'Analysed': 'ok'}.get(c|run_state, 'muted') }}">{{ c|run_state }}</span>
+        </div>
+        <div class="chips">
+          {% for s in (c.active_slots or '').split(',') if s %}
+            <span title="Plot {{ s }}">{{ s }}{% if res.get(s|int) %}{{ chip(res.get(s|int)) }}{% endif %}</span>
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+  </section>
+  {% if pages > 1 %}
+    {% set args = request.args.to_dict() %}
+    <nav class="pager">
+      {% if page > 1 %}{% set _ = args.update(page=page - 1) %}<a class="btn" href="{{ url_for('main.gallery', **args) }}">← Newer</a>{% endif %}
+      <span>Page {{ page }} of {{ pages }}</span>
+      {% if page < pages %}{% set _ = args.update(page=page + 1) %}<a class="btn" href="{{ url_for('main.gallery', **args) }}">Older →</a>{% endif %}
+    </nav>
+  {% endif %}
+{% else %}
+  <section class="card empty-state"><p>No captures match these filters.</p></section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const boxes = [...document.querySelectorAll('input[name="capture_ids"]:not([disabled])')];
+const count = document.getElementById("selected-count");
+const all = document.getElementById("select-all");
+const update = () => { if (count) count.textContent = boxes.filter(b => b.checked).length + " selected"; };
+boxes.forEach(b => b.addEventListener("change", update));
+if (all) all.addEventListener("change", () => { boxes.forEach(b => b.checked = all.checked); update(); });
+{% if captures | selectattr("status", "equalto", "pending") | list %}
+const poll = setInterval(async () => {
+  const q = await (await fetch("{{ url_for('main.api_queue') }}")).json();
+  if (q.pending === 0) { clearInterval(poll); location.reload(); }
+}, 2000);
+{% endif %}
+</script>
+{% endblock %}

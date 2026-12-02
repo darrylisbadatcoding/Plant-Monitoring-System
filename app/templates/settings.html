@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Settings · Lettuce Monitor{% endblock %}
+{% block content %}
+<section class="page-head"><div><h1>Settings</h1></div></section>
+
+<section class="settings">
+  <form class="card form" method="post">
+    <h2>Raspberry Pi</h2>
+    <label>Agent URL <input name="pi_url" value="{{ settings.pi_url }}" required></label>
+    <label>Capture times (24 h, comma-separated, up to 4)
+      <input name="capture_times" value="{{ settings.capture_times }}" placeholder="08:00,17:00" required>
+    </label>
+    <p class="sub">A missed time (PC asleep or Pi offline) is still taken up to {{ config.CAPTURE_GRACE_MIN // 60 }} hours late.
+      Each capture measures leaf growth; a full disease check runs every {{ config.WEEKLY_RUN_DAYS }} days on the latest photo.</p>
+    <label>Default leaf confidence (stage 1 threshold, {{ config.MASK_CONF_MIN }}–{{ config.MASK_CONF_MAX }})
+      <input name="default_mask_conf" type="number" min="{{ config.MASK_CONF_MIN }}" max="{{ config.MASK_CONF_MAX }}"
+             step="0.05" value="{{ settings.default_mask_conf }}" required>
+    </label>
+    <p class="status {{ 'ok' if pi.ok else 'bad' }}">
+      {% if pi.ok %}● Connected — camera {{ pi.camera }}, {{ pi.resolution|join('×') }}, uptime {{ pi.uptime_s }}s
+      {% else %}● Not reachable: <span class="mono">{{ pi.error }}</span>{% endif %}
+    </p>
+
+    <h2>Grid (2×2)</h2>
+    <p class="sub">Fractions of the image, 0–1. The outer box trims the frame edges; the splits are measured inside it. The preview updates as you type.</p>
+    <div class="grid-fields">
+      {% for key, name in [('grid_left', 'Left'), ('grid_top', 'Top'), ('grid_right', 'Right'),
+                           ('grid_bottom', 'Bottom'), ('grid_split_x', 'Split X'), ('grid_split_y', 'Split Y')] %}
+        <label>{{ name }} <input name="{{ key }}" type="number" min="0" max="1" step="0.01" value="{{ settings[key] }}" data-grid></label>
+      {% endfor %}
+    </div>
+    <button class="btn primary" type="submit">Save settings</button>
+  </form>
+
+  <div class="card">
+    <h2>Grid preview</h2>
+    {% if latest %}
+      <div class="frame" id="grid-preview">
+        <img src="{{ url_for('main.media', filename=latest.image_path) }}" alt="Latest capture">
+        {% for slot in [1, 2, 3, 4] %}<div class="cell" data-slot="{{ slot }}"><span class="cell-tag">{{ slot }}</span></div>{% endfor %}
+      </div>
+      <p class="sub">After changing the grid, use <em>Re-run models</em> on a capture to re-crop it.</p>
+    {% else %}
+      <p class="sub">Take or upload a capture first to preview the grid.</p>
+    {% endif %}
+
+    <h2>Models</h2>
+    <dl class="meta">
+      <dt>Detector</dt><dd class="mono">{{ models.detector }}</dd>
+      <dt>Classifier</dt><dd class="mono">{{ models.classifier }}</dd>
+      <dt>Backend</dt><dd class="mono">{{ config.DETECTOR_BACKEND }}</dd>
+      <dt>YOLO weights</dt><dd class="mono">{{ config.YOLO_WEIGHTS }}</dd>
+      <dt>Classifier file</dt><dd class="mono">{{ config.CLASSIFIER_PATH }}</dd>
+      <dt>Labels</dt><dd>{{ labels|map('pretty')|join(', ') }}</dd>
+    </dl>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const fields = [...document.querySelectorAll("[data-grid]")];
+const cells = document.querySelectorAll("#grid-preview .cell");
+function drawGrid() {
+  const v = Object.fromEntries(fields.map(f => [f.name, parseFloat(f.value) || 0]));
+  const sx = v.grid_left + (v.grid_right - v.grid_left) * v.grid_split_x;
+  const sy = v.grid_top + (v.grid_bottom - v.grid_top) * v.grid_split_y;
+  const rects = { 1: [v.grid_left, v.grid_top, sx, sy], 2: [sx, v.grid_top, v.grid_right, sy],
+                  3: [v.grid_left, sy, sx, v.grid_bottom], 4: [sx, sy, v.grid_right, v.grid_bottom] };
+  cells.forEach(c => {
+    const [x1, y1, x2, y2] = rects[c.dataset.slot];
+    Object.assign(c.style, { left: x1 * 100 + "%", top: y1 * 100 + "%",
+                             width: (x2 - x1) * 100 + "%", height: (y2 - y1) * 100 + "%" });
+  });
+}
+fields.forEach(f => f.addEventListener("input", drawGrid));
+drawGrid();
+</script>
+{% endblock %}
